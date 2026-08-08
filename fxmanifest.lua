@@ -3,7 +3,7 @@ game 'gta5'
 
 author 'Dex'
 description 'Database-backed compact ESX status and stress modules'
-version '1.0.0'
+version '1.0.1'
 
 shared_scripts {
     '@es_extended/imports.lua',

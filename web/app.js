@@ -8,8 +8,17 @@ const toast = document.getElementById('toast');
 let snapshot = null;
 let selected = 'status';
 let toastTimer = null;
+let uiVisible = false;
 
 const resourceName = typeof GetParentResourceName === 'function' ? GetParentResourceName() : 'dex_smallresources';
+
+function setUiVisible(visible) {
+    uiVisible = Boolean(visible);
+    document.body.classList.toggle('ui-open', uiVisible);
+    document.body.classList.toggle('ui-closed', !uiVisible);
+    app.classList.toggle('hidden', !uiVisible);
+    app.setAttribute('aria-hidden', uiVisible ? 'false' : 'true');
+}
 
 async function nui(endpoint, payload = {}) {
     const response = await fetch(`https://${resourceName}/${endpoint}`, {
@@ -17,16 +26,25 @@ async function nui(endpoint, payload = {}) {
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify(payload)
     });
+
+    if (!response.ok) {
+        throw new Error(`NUI request failed (${response.status})`);
+    }
+
     return response.json();
 }
 
+function replaceAllText(value, search, replacement) {
+    return String(value).split(search).join(replacement);
+}
+
 function escapeHtml(value) {
-    return String(value ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#039;');
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 }
 
 function showToast(message, type = '') {
@@ -34,6 +52,14 @@ function showToast(message, type = '') {
     toast.className = `toast show ${type}`;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast.className = 'toast'; }, 3200);
+}
+
+function validateSnapshot(value) {
+    if (!value || typeof value !== 'object') throw new Error('Missing admin snapshot');
+    if (!value.schemas || typeof value.schemas !== 'object') throw new Error('Missing module schemas');
+    if (!value.modules || typeof value.modules !== 'object') throw new Error('Missing module runtime state');
+    if (Object.keys(value.schemas).length === 0) throw new Error('No module schemas available');
+    return value;
 }
 
 function getPath(root, path) {
@@ -47,7 +73,7 @@ function setPath(root, path, value) {
         if (!cursor[part] || typeof cursor[part] !== 'object') cursor[part] = {};
         cursor = cursor[part];
     });
-    cursor[parts.at(-1)] = value;
+    cursor[parts[parts.length - 1]] = value;
 }
 
 function clone(value) {
@@ -61,15 +87,23 @@ function defaultsFromSchema(schema) {
 }
 
 function statusClass(runtime) {
-    if (runtime?.effective) return 'online';
-    if (runtime?.enabled) return 'suspended';
+    if (runtime && runtime.effective) return 'online';
+    if (runtime && runtime.enabled) return 'suspended';
     return '';
 }
 
 function runtimeLabel(runtime) {
-    if (runtime?.effective) return ['LIVE', 'live'];
-    if (runtime?.enabled) return ['SUSPENDED', 'paused'];
+    if (runtime && runtime.effective) return ['LIVE', 'live'];
+    if (runtime && runtime.enabled) return ['SUSPENDED', 'paused'];
     return ['DISABLED', 'off'];
+}
+
+function findFieldElement(path) {
+    const fields = content.querySelectorAll('[data-field]');
+    for (const element of fields) {
+        if (element.dataset.field === path) return element;
+    }
+    return null;
 }
 
 function renderNav() {
@@ -77,10 +111,10 @@ function renderNav() {
     const schemas = snapshot.schemas || {};
     nav.innerHTML = Object.keys(schemas).sort((a, b) => {
         const priority = { status: 0, stress: 1 };
-        return (priority[a] ?? 99) - (priority[b] ?? 99);
+        return (priority[a] == null ? 99 : priority[a]) - (priority[b] == null ? 99 : priority[b]);
     }).map((key) => {
         const schema = schemas[key];
-        const runtime = snapshot.modules?.[key];
+        const runtime = snapshot.modules ? snapshot.modules[key] : null;
         return `
             <button class="nav-item ${selected === key ? 'active' : ''}" type="button" data-module="${escapeHtml(key)}">
                 <div class="nav-row">
@@ -121,12 +155,12 @@ function fieldControl(field, value) {
 function renderModule(moduleKey) {
     const schema = snapshot.schemas[moduleKey];
     const runtime = snapshot.modules[moduleKey];
-    if (!schema || !runtime) return;
+    if (!schema || !runtime) throw new Error(`Module data unavailable: ${moduleKey}`);
     pageTitle.textContent = schema.label;
 
     const [runtimeText, runtimeClass] = runtimeLabel(runtime);
     const grouped = new Map();
-    schema.fields.forEach((field) => {
+    (schema.fields || []).forEach((field) => {
         if (!grouped.has(field.section)) grouped.set(field.section, []);
         grouped.get(field.section).push(field);
     });
@@ -139,7 +173,7 @@ function renderModule(moduleKey) {
                 <div class="badges">
                     <span class="badge ${runtimeClass}">${runtimeText}</span>
                     <span class="badge revision">Revision ${escapeHtml(runtime.revision)}</span>
-                    ${runtime.reason && runtime.reason !== 'disabled' ? `<span class="badge paused">${escapeHtml(runtime.reason.replaceAll('_', ' '))}</span>` : ''}
+                    ${runtime.reason && runtime.reason !== 'disabled' ? `<span class="badge paused">${escapeHtml(replaceAllText(runtime.reason, '_', ' '))}</span>` : ''}
                 </div>
             </div>
             <div class="master-toggle">
@@ -173,7 +207,7 @@ function renderModule(moduleKey) {
     document.getElementById('reset-btn').addEventListener('click', () => {
         const defaults = defaultsFromSchema(schema);
         schema.fields.forEach((field) => {
-            const element = content.querySelector(`[data-field="${CSS.escape(field.path)}"]`);
+            const element = findFieldElement(field.path);
             const value = getPath(defaults, field.path);
             if (!element) return;
             if (field.type === 'boolean') element.checked = Boolean(value);
@@ -193,7 +227,7 @@ async function saveModule(moduleKey) {
 
     try {
         schema.fields.forEach((field) => {
-            const element = content.querySelector(`[data-field="${CSS.escape(field.path)}"]`);
+            const element = findFieldElement(field.path);
             if (!element) throw new Error(`Missing field ${field.path}`);
             let value;
             if (field.type === 'boolean') value = element.checked;
@@ -223,18 +257,18 @@ async function saveModule(moduleKey) {
 
         if (!response.ok) {
             if (response.error === 'revision_conflict') showToast('Configuration changed elsewhere. Refresh and review the latest revision.', 'error');
-            else if (response.errors?.length) showToast(response.errors.join(' • '), 'error');
+            else if (response.errors && response.errors.length) showToast(response.errors.join(' • '), 'error');
             else showToast(`Save failed: ${response.error || 'unknown error'}`, 'error');
             return;
         }
 
-        snapshot = response.snapshot;
+        snapshot = validateSnapshot(response.snapshot);
         showToast('Database configuration saved and applied.', 'success');
         render();
     } catch (error) {
         showToast(`Save failed: ${error.message}`, 'error');
     } finally {
-        if (saveButton?.isConnected) {
+        if (saveButton && saveButton.isConnected) {
             saveButton.disabled = false;
             saveButton.textContent = 'Save changes';
         }
@@ -246,7 +280,12 @@ function flattenChanges(oldValue, newValue, prefix = '', output = []) {
     const newObject = newValue && typeof newValue === 'object' && !Array.isArray(newValue);
     if (oldObject || newObject) {
         const keys = new Set([...Object.keys(oldValue || {}), ...Object.keys(newValue || {})]);
-        keys.forEach((key) => flattenChanges(oldValue?.[key], newValue?.[key], prefix ? `${prefix}.${key}` : key, output));
+        keys.forEach((key) => flattenChanges(
+            oldValue ? oldValue[key] : undefined,
+            newValue ? newValue[key] : undefined,
+            prefix ? `${prefix}.${key}` : key,
+            output
+        ));
         return output;
     }
     if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) output.push(prefix || 'config');
@@ -278,7 +317,7 @@ async function refresh() {
     try {
         const response = await nui('refresh');
         if (!response.ok) return showToast(`Refresh failed: ${response.error}`, 'error');
-        snapshot = response.snapshot;
+        snapshot = validateSnapshot(response.snapshot);
         render();
         showToast('Configuration refreshed.', 'success');
     } catch (error) {
@@ -286,27 +325,73 @@ async function refresh() {
     }
 }
 
+function failClosed(error) {
+    console.error('[dex_smallresources] NUI render failed:', error);
+    setUiVisible(false);
+    snapshot = null;
+    nui('close').catch((closeError) => console.error('[dex_smallresources] Failed to release NUI focus:', closeError));
+}
+
 window.addEventListener('message', (event) => {
     const message = event.data || {};
+
     if (message.action === 'open') {
-        snapshot = message.snapshot;
-        if (!snapshot?.schemas?.[selected]) selected = Object.keys(snapshot?.schemas || {})[0] || 'status';
-        app.classList.remove('hidden');
-        app.setAttribute('aria-hidden', 'false');
-        render();
-    } else if (message.action === 'close') {
-        app.classList.add('hidden');
-        app.setAttribute('aria-hidden', 'true');
-    } else if (message.action === 'runtime' && snapshot) {
+        try {
+            const nextSnapshot = validateSnapshot(message.snapshot);
+            snapshot = nextSnapshot;
+            if (!snapshot.schemas[selected]) selected = Object.keys(snapshot.schemas)[0] || 'status';
+
+            // Render while still hidden. The panel only becomes visible after a
+            // complete successful render so JS errors cannot leave a blank overlay.
+            setUiVisible(false);
+            render();
+            setUiVisible(true);
+        } catch (error) {
+            failClosed(error);
+        }
+        return;
+    }
+
+    if (message.action === 'close') {
+        setUiVisible(false);
+        return;
+    }
+
+    if (message.action === 'runtime' && snapshot && message.modules && typeof message.modules === 'object') {
         snapshot.modules = message.modules;
-        renderNav();
+        try {
+            renderNav();
+        } catch (error) {
+            failClosed(error);
+        }
     }
 });
 
-document.getElementById('close-btn').addEventListener('click', () => nui('close'));
+document.getElementById('close-btn').addEventListener('click', () => {
+    setUiVisible(false);
+    nui('close').catch((error) => console.error('[dex_smallresources] Close request failed:', error));
+});
+
 document.getElementById('refresh-btn').addEventListener('click', refresh);
 auditNav.addEventListener('click', () => { selected = '__audit'; render(); });
 
 document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !app.classList.contains('hidden')) nui('close');
+    if (event.key === 'Escape' && uiVisible) {
+        setUiVisible(false);
+        nui('close').catch((error) => console.error('[dex_smallresources] Close request failed:', error));
+    }
 });
+
+function boot() {
+    // Hard default: the CEF document starts completely transparent and inert.
+    setUiVisible(false);
+
+    nui('nuiReady')
+        .catch((error) => console.error('[dex_smallresources] NUI readiness handshake failed:', error));
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+} else {
+    boot();
+}

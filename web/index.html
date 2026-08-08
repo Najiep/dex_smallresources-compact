@@ -6,7 +6,7 @@
     <title>Dex Small Resources</title>
     <link rel="stylesheet" href="app.css" />
 </head>
-<body>
+<body class="ui-closed">
     <main id="app" class="app hidden" aria-hidden="true">
         <div class="shell">
             <aside class="sidebar">
@@ -39,7 +39,7 @@
                 <div id="content-scroll" class="content-scroll"></div>
             </section>
         </div>
-        <div id="toast" class="toast"></div>
+        <div id="toast" class="toast" aria-live="polite"></div>
     </main>
 
     <script src="app.js"></script>

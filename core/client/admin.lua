@@ -1,28 +1,65 @@
 local uiOpen = false
+local uiReady = false
+local pendingSnapshot = nil
 
-local function closeUi()
-    if not uiOpen then return end
-    uiOpen = false
+local function syncUiState()
+    if not uiReady then
+        SetNuiFocus(false, false)
+        return
+    end
+
+    if uiOpen and pendingSnapshot then
+        SetNuiFocus(true, true)
+        SendNUIMessage({
+            action = 'open',
+            snapshot = pendingSnapshot
+        })
+        return
+    end
+
     SetNuiFocus(false, false)
     SendNUIMessage({ action = 'close' })
 end
 
+local function closeUi()
+    -- Intentionally idempotent. We always clear focus and send a close state,
+    -- even when Lua already believes the UI is closed.
+    uiOpen = false
+    pendingSnapshot = nil
+    SetNuiFocus(false, false)
+
+    if uiReady then
+        SendNUIMessage({ action = 'close' })
+    end
+end
+
 local function openUi()
     ESX.TriggerServerCallback('dex_smallresources:admin:getSnapshot', function(response)
-        if not response or not response.ok then
+        if not response or not response.ok or not response.snapshot then
+            closeUi()
             print('^1[dex_smallresources]^7 You are not authorized to open the module control panel.')
             return
         end
 
         uiOpen = true
-        SetNuiFocus(true, true)
-        SendNUIMessage({ action = 'open', snapshot = response.snapshot })
+        pendingSnapshot = response.snapshot
+        syncUiState()
     end)
 end
 
 RegisterCommand(Config.AdminCommand, function()
-    if uiOpen then closeUi() else openUi() end
+    if uiOpen then
+        closeUi()
+    else
+        openUi()
+    end
 end, false)
+
+RegisterNUICallback('nuiReady', function(_, callback)
+    uiReady = true
+    callback({ ok = true })
+    syncUiState()
+end)
 
 RegisterNUICallback('close', function(_, callback)
     closeUi()
@@ -31,18 +68,43 @@ end)
 
 RegisterNUICallback('refresh', function(_, callback)
     ESX.TriggerServerCallback('dex_smallresources:admin:getSnapshot', function(response)
+        if response and response.ok and response.snapshot then
+            pendingSnapshot = response.snapshot
+        end
         callback(response or { ok = false, error = 'no_response' })
     end)
 end)
 
 RegisterNUICallback('saveModule', function(payload, callback)
     ESX.TriggerServerCallback('dex_smallresources:admin:saveModule', function(response)
+        if response and response.ok and response.snapshot then
+            pendingSnapshot = response.snapshot
+        end
         callback(response or { ok = false, error = 'no_response' })
     end, payload)
 end)
 
 RegisterNetEvent('dex_smallresources:runtime:update', function(snapshot)
-    if uiOpen then
+    if uiOpen and uiReady then
         SendNUIMessage({ action = 'runtime', modules = snapshot })
     end
+end)
+
+AddEventHandler('onClientResourceStart', function(resourceName)
+    if resourceName ~= GetCurrentResourceName() then return end
+
+    -- Never inherit focus or an old fullscreen CEF state after a restart.
+    uiOpen = false
+    pendingSnapshot = nil
+    SetNuiFocus(false, false)
+    SendNUIMessage({ action = 'close' })
+end)
+
+AddEventHandler('onClientResourceStop', function(resourceName)
+    if resourceName ~= GetCurrentResourceName() then return end
+
+    uiOpen = false
+    pendingSnapshot = nil
+    SetNuiFocus(false, false)
+    SendNUIMessage({ action = 'close' })
 end)

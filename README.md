@@ -91,6 +91,10 @@ If Status is disabled while Stress remains configured as enabled:
 
 When Status is enabled again, Stress automatically resumes without changing its saved database preference.
 
+## NUI lifecycle safety
+
+The admin NUI is closed and fully transparent by default. The browser performs a readiness handshake with the client before Lua can give it focus. Closing the UI is idempotent and always releases NUI focus, including after resource restarts/stops. If a browser-side render fails, the UI fails closed instead of leaving a fullscreen overlay.
+
 ## Status Core compatibility
 
 The rebuild keeps the standard event surface:
@@ -250,9 +254,9 @@ sql/001_initial.sql                optional manual DB provisioning
 
 ## Validation performed for this build
 
-- All Lua files parsed successfully with a Lua compiler.
 - NUI JavaScript passed `node --check`.
-- Status object clamping/add/remove/percent/tick behavior was exercised in a local Lua harness.
-- Status and Stress database schemas/defaults were exercised in a local Lua validation harness, including rejection of invalid cross-field thresholds.
+- The patched NUI script passed a top-level runtime smoke test with a stubbed browser environment.
+- The patched `core/client/admin.lua` parsed successfully with Lua.
+- The patch was diff-checked so only the NUI lifecycle files, README, and resource version changed; Status/Stress/database gameplay logic was left untouched.
 
-A live FiveM server test is still required to verify your exact ESX version, `esx_basicneeds` version, HUD, database schema, and other server resources together.
+A live FiveM client test is still required to verify CEF transparency/focus behavior on your exact artifact build and to verify your ESX/HUD/database integration together.

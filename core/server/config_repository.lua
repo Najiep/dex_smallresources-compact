@@ -55,6 +55,86 @@ local function validateJsonField(field, value)
         return true, output
     end
 
+    if field.validator == 'controlIds' or field.validator == 'hudComponents' then
+        local output, seen = {}, {}
+        local maximumItems = field.validator == 'hudComponents' and 32 or 96
+        local maximumValue = field.validator == 'hudComponents' and 22 or 360
+
+        if #value > maximumItems then
+            return false, ('%s cannot contain more than %d entries'):format(field.label, maximumItems)
+        end
+
+        for index = 1, #value do
+            local item = tonumber(value[index])
+            if not item or item % 1 ~= 0 or item < 0 or item > maximumValue then
+                return false, ('%s entry %d must be an integer from 0 to %d'):format(field.label, index, maximumValue)
+            end
+
+            item = math.floor(item)
+            if field.validator == 'hudComponents' and item == 14 then
+                return false, 'HUD component 14 is reserved for the World · Reticle module'
+            end
+
+            if not seen[item] then
+                seen[item] = true
+                output[#output + 1] = item
+            end
+        end
+
+        return true, output
+    end
+
+    if field.validator == 'pickupNames' then
+        local output, seen = {}, {}
+        if #value > 128 then return false, field.label .. ' cannot contain more than 128 entries' end
+
+        for index = 1, #value do
+            local item = value[index]
+            if type(item) ~= 'string' then
+                return false, ('%s entry %d must be text'):format(field.label, index)
+            end
+
+            item = item:gsub('^%s+', ''):gsub('%s+$', ''):upper()
+            if item == '' or #item > 96 or item:find('[%z\r\n]') then
+                return false, ('%s entry %d must be a non-empty single-line pickup name up to 96 characters'):format(field.label, index)
+            end
+            if item:sub(1, 7) ~= 'PICKUP_' or not item:match('^[%w_]+$') then
+                return false, ('%s entry %d must be a GTA pickup name such as PICKUP_WEAPON_PISTOL'):format(field.label, index)
+            end
+
+            if not seen[item] then
+                seen[item] = true
+                output[#output + 1] = item
+            end
+        end
+
+        return true, output
+    end
+
+    if field.validator == 'scenarioNames' then
+        local output, seen = {}, {}
+        if #value > 64 then return false, field.label .. ' cannot contain more than 64 entries' end
+
+        for index = 1, #value do
+            local item = value[index]
+            if type(item) ~= 'string' then
+                return false, ('%s entry %d must be text'):format(field.label, index)
+            end
+
+            item = item:gsub('^%s+', ''):gsub('%s+$', '')
+            if item == '' or #item > 96 or item:find('[%z\r\n]') then
+                return false, ('%s entry %d must be a non-empty single-line name up to 96 characters'):format(field.label, index)
+            end
+
+            if not seen[item] then
+                seen[item] = true
+                output[#output + 1] = item
+            end
+        end
+
+        return true, output
+    end
+
     return true, DexUtils.DeepCopy(value)
 end
 
@@ -85,6 +165,17 @@ local function validateField(field, value)
         return false, field.label .. ' contains an unsupported option'
     end
 
+    if field.type == 'text' then
+        if type(value) ~= 'string' then return false, field.label .. ' must be text' end
+        value = value:gsub('^%s+', ''):gsub('%s+$', '')
+        if value == '' then return false, field.label .. ' cannot be empty' end
+        if #value > (field.maxLength or 96) then
+            return false, ('%s is too long'):format(field.label)
+        end
+        if value:find('[%z\r\n]') then return false, field.label .. ' contains unsupported characters' end
+        return true, value
+    end
+
     if field.type == 'json' then
         return validateJsonField(field, value)
     end
@@ -95,9 +186,14 @@ end
 local function crossValidate(moduleKey, config)
     local errors = {}
     if moduleKey == 'stress' then
-        local shooting = config.sources and config.sources.shooting or {}
-        local speeding = config.sources and config.sources.speeding or {}
+        local sources = config.sources or {}
+        local shooting = sources.shooting or {}
+        local speeding = sources.speeding or {}
         local effects = config.effects or {}
+        local blur = effects.blur or {}
+        local timecycle = effects.timecycle or {}
+        local shake = effects.shake or {}
+        local stumble = effects.stumble or {}
 
         if (shooting.minGain or 0) > (shooting.maxGain or 0) then
             errors[#errors + 1] = 'Shooting minimum gain cannot exceed maximum gain'
@@ -113,6 +209,21 @@ local function crossValidate(moduleKey, config)
         end
         if (effects.minimumInterval or 0) > (effects.maximumInterval or 0) then
             errors[#errors + 1] = 'Minimum effect interval cannot exceed maximum interval'
+        end
+        if (blur.minDuration or 0) > (blur.maxDuration or 0) then
+            errors[#errors + 1] = 'Screen blur minimum duration cannot exceed maximum duration'
+        end
+        if (timecycle.minStrength or 0) > (timecycle.maxStrength or 0) then
+            errors[#errors + 1] = 'Screen shader minimum strength cannot exceed maximum strength'
+        end
+        if (shake.minAmplitude or 0) > (shake.maxAmplitude or 0) then
+            errors[#errors + 1] = 'Camera shake minimum amplitude cannot exceed maximum amplitude'
+        end
+        if (stumble.durationMin or 0) > (stumble.durationMax or 0) then
+            errors[#errors + 1] = 'Stumble minimum duration cannot exceed maximum duration'
+        end
+        if (stumble.minDelay or 0) > (stumble.maxDelay or 0) then
+            errors[#errors + 1] = 'Stumble minimum delay cannot exceed maximum delay'
         end
     end
     return errors

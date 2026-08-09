@@ -85,8 +85,25 @@ RegisterNUICallback('saveModule', function(payload, callback)
 end)
 
 RegisterNetEvent('dex_smallresources:runtime:update', function(snapshot)
+    if pendingSnapshot and type(snapshot) == 'table' then
+        pendingSnapshot.modules = snapshot
+    end
+
     if uiOpen and uiReady then
         SendNUIMessage({ action = 'runtime', modules = snapshot })
+    end
+end)
+
+RegisterNetEvent('dex_smallresources:runtime:patch', function(moduleKey, entry)
+    if type(moduleKey) ~= 'string' or type(entry) ~= 'table' then return end
+
+    if pendingSnapshot then
+        pendingSnapshot.modules = pendingSnapshot.modules or {}
+        pendingSnapshot.modules[moduleKey] = entry
+    end
+
+    if uiOpen and uiReady then
+        SendNUIMessage({ action = 'runtimePatch', moduleKey = moduleKey, entry = entry })
     end
 end)
 

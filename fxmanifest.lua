@@ -2,15 +2,17 @@ fx_version 'cerulean'
 game 'gta5'
 
 author 'Dex'
-description 'Database-backed compact ESX status and stress modules'
-version '1.0.1'
+description 'Database-backed compact ESX status, stress and optimized World Control modules'
+version '1.6.0'
 
 shared_scripts {
+    '@ox_lib/init.lua',
     '@es_extended/imports.lua',
     'config/bootstrap.lua',
     'shared/utils.lua',
     'modules/status/schema.lua',
-    'modules/stress/schema.lua'
+    'modules/stress/schema.lua',
+    'modules/world/schema.lua'
 }
 
 client_scripts {
@@ -18,10 +20,22 @@ client_scripts {
     'core/client/admin.lua',
     'modules/status/status.lua',
     'modules/status/client.lua',
+    'modules/status/needs.lua',
+    'modules/status/compatibility.lua',
     'modules/stress/client/sources.lua',
     'modules/stress/client/effects.lua',
-    'modules/stress/client/compatibility.lua',
-    'modules/stress/client.lua'
+    'modules/stress/client.lua',
+    'modules/world/frame.lua',
+    'modules/world/components/density.lua',
+    'modules/world/components/hud.lua',
+    'modules/world/components/controls.lua',
+    'modules/world/components/reticle.lua',
+    'modules/world/components/services.lua',
+    'modules/world/components/ambiance.lua',
+    'modules/world/components/wanted.lua',
+    'modules/world/components/pickups.lua',
+    'modules/world/components/npc_weapon_drops.lua',
+    'modules/world/client.lua'
 }
 
 server_scripts {
@@ -43,6 +57,7 @@ files {
 }
 
 dependencies {
+    'ox_lib',
     'es_extended',
     'oxmysql'
 }

@@ -11,7 +11,7 @@ CreateThread(function()
         return
     end
 
-    print('^2[dex_smallresources]^7 Status + Stress runtime initialized.')
+    print('^2[dex_smallresources]^7 Status/Needs + Stress + optimized compact World Control runtime initialized.')
 end)
 
 AddEventHandler('esx:playerLoaded', function(source)
